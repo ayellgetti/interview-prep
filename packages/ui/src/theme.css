@@ -1,0 +1,44 @@
+/* Design tokens: components use these roles, never raw colors. Dark mode swaps the variables. */
+:root {
+  --background: oklch(0.99 0 0);
+  --foreground: oklch(0.2 0.02 265);
+  --surface: oklch(1 0 0);
+  --muted: oklch(0.96 0.005 265);
+  --muted-foreground: oklch(0.45 0.02 265);
+  --border: oklch(0.91 0.01 265);
+  --primary: oklch(0.52 0.2 270);
+  --primary-foreground: oklch(0.99 0 0);
+  --danger: oklch(0.55 0.22 27);
+  --success: oklch(0.55 0.15 150);
+  --ring: oklch(0.52 0.2 270);
+  --radius: 0.625rem;
+}
+.dark {
+  --background: oklch(0.16 0.015 265);
+  --foreground: oklch(0.96 0.005 265);
+  --surface: oklch(0.2 0.02 265);
+  --muted: oklch(0.25 0.02 265);
+  --muted-foreground: oklch(0.72 0.02 265);
+  --border: oklch(0.3 0.02 265);
+  --primary: oklch(0.7 0.16 270);
+  --primary-foreground: oklch(0.16 0.015 265);
+  --danger: oklch(0.7 0.19 27);
+  --success: oklch(0.72 0.15 150);
+  --ring: oklch(0.7 0.16 270);
+}
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-danger: var(--danger);
+  --color-success: var(--success);
+  --color-ring: var(--ring);
+  --radius-md: var(--radius);
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+}
