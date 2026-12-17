@@ -1,0 +1,21 @@
+{
+  "name": "@interviewforge/worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --env-file=../../.env src/index.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "tsc -p tsconfig.json",
+    "test": "echo \"no tests yet\""
+  },
+  "dependencies": {
+    "bullmq": "^6.7.15",
+    "ioredis": "^6.2.0"
+  },
+  "devDependencies": {
+    "@interviewforge/config": "workspace:*",
+    "@types/node": "^26.6.12",
+    "typescript": "~5.9.3"
+  }
+}

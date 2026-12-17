@@ -1,0 +1,1 @@
+{ "extends": "@interviewforge/config/tsconfig.base.json", "include": ["src"] }
