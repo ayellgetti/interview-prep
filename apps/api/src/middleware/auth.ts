@@ -1,7 +1,7 @@
 import type { RequestHandler } from 'express';
 import { env } from '../config/env';
 import { forbidden, unauthorized } from '../lib/errors';
-import { csrfMatches, getSession, SESSION_COOKIE } from '../modules/auth/session';
+import { ADMIN_SESSION_COOKIE, csrfMatches, getSession, SESSION_COOKIE } from '../modules/auth/session';
 
 const SAFE = new Set(['GET', 'HEAD', 'OPTIONS']);
 
@@ -14,9 +14,10 @@ export const originCheck: RequestHandler = (req, _res, next) => {
 };
 
 export const loadSession: RequestHandler = async (req, _res, next) => {
-  const sid = req.cookies?.[SESSION_COOKIE] as string | undefined;
+  const kind = req.originalUrl.startsWith('/api/v1/admin') ? 'admin' : 'user';
+  const sid = req.cookies?.[kind === 'admin' ? ADMIN_SESSION_COOKIE : SESSION_COOKIE] as string | undefined;
   if (!sid) return next();
-  const s = await getSession(sid);
+  const s = await getSession(sid, kind);
   if (s) {
     req.session = { id: sid, userId: s.userId, roles: s.roles, permissions: s.permissions };
     (req as unknown as { csrf: string }).csrf = s.csrf;

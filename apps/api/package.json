@@ -8,8 +8,9 @@
     "build": "node build.mjs",
     "start": "node --env-file=../../.env dist/server.js",
     "typecheck": "tsc -p tsconfig.json",
+    "staff": "tsx --env-file=../../.env scripts/create-staff.ts",
     "lint": "tsc -p tsconfig.json",
-    "test": "LOG_LEVEL=silent tsx --test --env-file=../../.env src/tests/*.test.ts"
+    "test": "LOG_LEVEL=silent tsx --test --test-concurrency=1 --env-file=../../.env src/tests/*.test.ts"
   },
   "dependencies": {
     "@interviewforge/shared": "workspace:*",

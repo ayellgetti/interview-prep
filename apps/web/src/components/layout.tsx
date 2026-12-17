@@ -1,7 +1,6 @@
-import { Button } from '@interviewforge/ui';
+import { Button, ThemeToggle } from '@interviewforge/ui';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/auth';
-import { ThemeToggle } from './theme';
 
 export function Layout() {
   const { user, logout } = useAuth();

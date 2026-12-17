@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import bcrypt from 'bcryptjs';
-import type { Role } from '@interviewforge/shared';
+import { STAFF_ROLES, type Role } from '@interviewforge/shared';
 import type { LoginInput, RegisterInput } from '@interviewforge/validation';
 import { env } from '../../config/env';
 import { badRequest, unauthorized } from '../../lib/errors';
@@ -44,7 +44,7 @@ export async function register(input: RegisterInput): Promise<void> {
   await sendMail(user.email, 'Verify your InterviewForge email', `Verify: ${env.APP_URL}/verify-email?token=${token}`);
 }
 
-export async function login(input: LoginInput) {
+export async function login(input: LoginInput, kind: 'user' | 'admin' = 'user') {
   const user = await prisma.user.findUnique({
     where: { email: input.email },
     include: { profile: true, roles: { include: { role: { include: { permissions: { include: { permission: true } } } } } } },
@@ -53,8 +53,10 @@ export async function login(input: LoginInput) {
   if (!user || !ok || user.status !== 'ACTIVE') throw unauthorized('Invalid email or password');
 
   const roles = user.roles.map((r) => r.role.name as Role);
+  // Same error as a bad password so the admin login can't be used to probe which accounts are staff.
+  if (kind === 'admin' && !roles.some((r) => STAFF_ROLES.includes(r))) throw unauthorized('Invalid email or password');
   const permissions = [...new Set(user.roles.flatMap((r) => r.role.permissions.map((p) => p.permission.key)))];
-  const session = await createSession(user.id, roles, permissions);
+  const session = await createSession(user.id, roles, permissions, kind);
   return { sessionId: session.id, csrf: session.data.csrf, user: publicUser(user, roles) };
 }
 

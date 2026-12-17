@@ -8,6 +8,7 @@ import { logger } from './lib/logger';
 import { loadSession, originCheck } from './middleware/auth';
 import { errorHandler, notFoundHandler } from './middleware/error';
 import { requestId } from './middleware/request-id';
+import { adminRouter } from './modules/admin/admin.route';
 import { authRouter } from './modules/auth/auth.route';
 import { healthRouter } from './modules/health/health.route';
 
@@ -26,6 +27,7 @@ export function createApp() {
 
   app.use('/health', healthRouter);
   app.use('/api/v1/auth', authRouter);
+  app.use('/api/v1/admin', adminRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

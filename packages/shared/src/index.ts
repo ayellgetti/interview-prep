@@ -21,3 +21,5 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   PREMIUM_USER: [],
   FREE_USER: [],
 };
+
+export { ApiError, createApiClient } from './api-client';

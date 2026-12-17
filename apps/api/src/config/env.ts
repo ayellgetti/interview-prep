@@ -12,6 +12,8 @@ const schema = z.object({
   SESSION_SECRET: z.string().min(32),
   SESSION_TTL_SECONDS: z.coerce.number().default(7 * 24 * 3600),
   SESSION_MAX_SECONDS: z.coerce.number().default(30 * 24 * 3600),
+  ADMIN_SESSION_TTL_SECONDS: z.coerce.number().default(4 * 3600),
+  ADMIN_SESSION_MAX_SECONDS: z.coerce.number().default(12 * 3600),
   BCRYPT_COST: z.coerce.number().int().min(12).max(15).default(12),
   COOKIE_SECURE: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
   SMTP_URL: z.string().default(''),
