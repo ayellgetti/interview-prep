@@ -20,7 +20,7 @@ adminRouter.post(
   rateLimit('admin-login-email', 8, 900, (r) => String(r.body?.email ?? '').toLowerCase()),
   validateBody(loginSchema),
   async (req: Request, res: Response) => {
-    const { sessionId, csrf, user } = await auth.login(req.body, 'admin');
+    const { sessionId, csrf, user } = await auth.login(req.body, 'admin', { ip: req.ip, userAgent: req.header('user-agent') });
     res.cookie(ADMIN_SESSION_COOKIE, sessionId, { ...cookie, maxAge: env.ADMIN_SESSION_TTL_SECONDS * 1000 });
     res.json({ data: { user, csrfToken: csrf } });
   },

@@ -76,3 +76,51 @@ describe('api client', () => {
     expect(hdr(1)).toBe('abc');
   });
 });
+
+describe('profile page', () => {
+  const profile = { id: '1', email: 'a@b.co', emailVerified: true, name: 'Ada', targetRole: null, interviewDate: null, timezone: 'UTC' };
+  const sessions = [
+    { handle: 'h1', current: true, lastSeenAt: Date.now(), createdAt: Date.now(), ip: '1.1.1.1', userAgent: 'Laptop' },
+    { handle: 'h2', current: false, lastSeenAt: Date.now(), createdAt: Date.now(), ip: '2.2.2.2', userAgent: 'Phone' },
+  ];
+  const route = (extra?: (url: string, init?: RequestInit) => { status?: number; body?: unknown } | undefined) => (url: string, init?: RequestInit) =>
+    extra?.(url, init) ?? (url.endsWith('/auth/me') ? { body: { data: { user, csrfToken: 't' } } } : url.endsWith('/users/me') ? { body: { data: profile } } : url.endsWith('/auth/sessions') ? { body: { data: sessions } } : { status: 204 });
+
+  it('saves changed profile fields, sending empty optional fields as null', async () => {
+    const calls = mockFetch(route((url, init) => (url.endsWith('/users/me') && init?.method === 'PATCH' ? { body: { data: { ...profile, targetRole: 'SRE' } } } : undefined)));
+    renderApp(<App />, '/profile');
+    const role = await screen.findByLabelText('Target role');
+    await userEvent.type(role, 'SRE');
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('Saved')).toBeInTheDocument();
+    const patch = calls.find((c) => c.init?.method === 'PATCH')!;
+    expect(JSON.parse(patch.init!.body as string)).toEqual({ name: 'Ada', targetRole: 'SRE', interviewDate: null, timezone: 'UTC' });
+  });
+
+  it('blocks an empty name client-side', async () => {
+    const calls = mockFetch(route());
+    renderApp(<App />, '/profile');
+    const name = await screen.findByLabelText('Name');
+    await userEvent.clear(name);
+    await userEvent.type(screen.getByLabelText('Target role'), 'x');
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('Name is required')).toBeInTheDocument();
+    expect(calls.some((c) => c.init?.method === 'PATCH')).toBe(false);
+  });
+
+  it('lists sessions and signs out another device', async () => {
+    const calls = mockFetch(route());
+    renderApp(<App />, '/profile');
+    expect(await screen.findByText('This device')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out Phone' }));
+    await waitFor(() => expect(calls.some((c) => c.init?.method === 'DELETE' && c.url.endsWith('/auth/sessions/h2'))).toBe(true));
+    expect(screen.queryByRole('button', { name: 'Sign out Laptop' })).not.toBeInTheDocument(); // current device has no sign-out button
+  });
+
+  it('signs out all other devices', async () => {
+    const calls = mockFetch(route());
+    renderApp(<App />, '/profile');
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign out other devices' }));
+    await waitFor(() => expect(calls.some((c) => c.init?.method === 'DELETE' && c.url.endsWith('/auth/sessions'))).toBe(true));
+  });
+});

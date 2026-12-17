@@ -17,6 +17,7 @@ export function Layout() {
             {user ? (
               <>
                 <NavLink to="/dashboard" className={link}>Dashboard</NavLink>
+                <NavLink to="/profile" className={link}>Profile</NavLink>
                 <Button variant="outline" size="sm" onClick={async () => { await logout(); navigate('/'); }}>Log out</Button>
               </>
             ) : (

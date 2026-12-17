@@ -5,6 +5,7 @@ import { DashboardPage } from './pages/dashboard';
 import { LandingPage } from './pages/landing';
 import { LoginPage } from './pages/login';
 import { ForgotPasswordPage, ResetPasswordPage } from './pages/password';
+import { ProfilePage } from './pages/profile';
 import { RegisterPage } from './pages/register';
 import { VerifyEmailPage } from './pages/verify-email';
 
@@ -20,6 +21,7 @@ export function App() {
         <Route path="verify-email" element={<VerifyEmailPage />} />
         <Route element={<RequireAuth />}>
           <Route path="dashboard" element={<DashboardPage />} />
+          <Route path="profile" element={<ProfilePage />} />
         </Route>
         <Route path="*" element={<p>Page not found.</p>} />
       </Route>

@@ -17,6 +17,9 @@ authRouter.post(
 );
 authRouter.post('/logout', requireAuth, c.logout);
 authRouter.get('/me', requireAuth, c.me);
+authRouter.get('/sessions', requireAuth, c.sessions);
+authRouter.delete('/sessions', requireAuth, c.revokeOthers);
+authRouter.delete('/sessions/:handle', requireAuth, c.revokeSession);
 authRouter.post('/verify-email', rateLimit('verify', 20, 3600), validateBody(verifyEmailSchema), c.verifyEmail);
 authRouter.post('/forgot-password', rateLimit('forgot', 5, 3600), validateBody(forgotPasswordSchema), c.forgotPassword);
 authRouter.post('/reset-password', rateLimit('reset', 10, 3600), validateBody(resetPasswordSchema), c.resetPassword);

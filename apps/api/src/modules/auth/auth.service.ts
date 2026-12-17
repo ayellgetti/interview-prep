@@ -6,7 +6,7 @@ import { env } from '../../config/env';
 import { badRequest, unauthorized } from '../../lib/errors';
 import { sendMail } from '../../lib/mailer';
 import { prisma } from '../../lib/prisma';
-import { createSession, destroyAllSessions } from './session';
+import { createSession, destroyAllSessions, type SessionClient } from './session';
 
 const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
 // Compared against when the user is unknown so response time doesn't reveal account existence.
@@ -44,7 +44,7 @@ export async function register(input: RegisterInput): Promise<void> {
   await sendMail(user.email, 'Verify your InterviewForge email', `Verify: ${env.APP_URL}/verify-email?token=${token}`);
 }
 
-export async function login(input: LoginInput, kind: 'user' | 'admin' = 'user') {
+export async function login(input: LoginInput, kind: 'user' | 'admin' = 'user', client: SessionClient = {}) {
   const user = await prisma.user.findUnique({
     where: { email: input.email },
     include: { profile: true, roles: { include: { role: { include: { permissions: { include: { permission: true } } } } } } },
@@ -56,7 +56,7 @@ export async function login(input: LoginInput, kind: 'user' | 'admin' = 'user') 
   // Same error as a bad password so the admin login can't be used to probe which accounts are staff.
   if (kind === 'admin' && !roles.some((r) => STAFF_ROLES.includes(r))) throw unauthorized('Invalid email or password');
   const permissions = [...new Set(user.roles.flatMap((r) => r.role.permissions.map((p) => p.permission.key)))];
-  const session = await createSession(user.id, roles, permissions, kind);
+  const session = await createSession(user.id, roles, permissions, kind, client);
   return { sessionId: session.id, csrf: session.data.csrf, user: publicUser(user, roles) };
 }
 

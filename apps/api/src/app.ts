@@ -10,6 +10,7 @@ import { errorHandler, notFoundHandler } from './middleware/error';
 import { requestId } from './middleware/request-id';
 import { adminRouter } from './modules/admin/admin.route';
 import { authRouter } from './modules/auth/auth.route';
+import { usersRouter } from './modules/users/users.route';
 import { healthRouter } from './modules/health/health.route';
 
 export function createApp() {
@@ -27,6 +28,7 @@ export function createApp() {
 
   app.use('/health', healthRouter);
   app.use('/api/v1/auth', authRouter);
+  app.use('/api/v1/users', usersRouter);
   app.use('/api/v1/admin', adminRouter);
 
   app.use(notFoundHandler);
