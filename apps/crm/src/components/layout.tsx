@@ -8,7 +8,7 @@ export function AdminLayout() {
   const navigate = useNavigate();
   const loc = useLocation();
   if (loading) return <p role="status" className="p-6 text-muted-foreground">Loading…</p>;
-  // UX guard only; every /admin API re-checks session and permission on the server.
+  // UX guard only; every /admin API re-checks the access token and permission on the server.
   if (!session) return <Navigate to="/login" replace state={{ from: loc.pathname }} />;
 
   const item = ({ isActive }: { isActive: boolean }) =>

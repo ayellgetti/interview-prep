@@ -5,7 +5,7 @@ import helmet from 'helmet';
 import pinoHttp from 'pino-http';
 import { env } from './config/env';
 import { logger } from './lib/logger';
-import { loadSession, originCheck } from './middleware/auth';
+import { loadAuth, originCheck } from './middleware/auth';
 import { errorHandler, notFoundHandler } from './middleware/error';
 import { requestId } from './middleware/request-id';
 import { adminRouter } from './modules/admin/admin.route';
@@ -24,7 +24,7 @@ export function createApp() {
   app.use(express.json({ limit: '100kb' }));
   app.use(cookieParser());
   app.use(originCheck);
-  app.use(loadSession);
+  app.use(loadAuth);
 
   app.use('/health', healthRouter);
   app.use('/api/v1/auth', authRouter);

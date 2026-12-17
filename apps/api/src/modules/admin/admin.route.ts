@@ -2,38 +2,46 @@ import type { Request, Response } from 'express';
 import { Router } from 'express';
 import { z } from 'zod';
 import { loginSchema } from '@interviewforge/validation';
-import { requireAuth, requirePermission } from '../../middleware/auth';
+import { requireAuth, requirePermission, requireXhr } from '../../middleware/auth';
 import { rateLimit } from '../../middleware/rate-limit';
 import { validateBody } from '../../middleware/validate';
 import { env } from '../../config/env';
 import * as auth from '../auth/auth.service';
-import { ADMIN_SESSION_COOKIE, destroySession } from '../auth/session';
+import { sendTokens } from '../auth/auth.controller';
+import { unauthorized } from '../../lib/errors';
+import { ADMIN_REFRESH_COOKIE, refreshCookiePath, revokeByToken } from '../auth/token';
 import * as svc from './admin.service';
 
 export const adminRouter = Router();
 
-const cookie = { httpOnly: true, secure: env.COOKIE_SECURE, sameSite: 'strict', path: '/' } as const;
+const path = refreshCookiePath('admin');
+const cookie = { httpOnly: true, secure: env.COOKIE_SECURE, sameSite: 'strict', path } as const;
+const client = (req: Request) => ({ ip: req.ip, userAgent: req.header('user-agent') });
+const send = (res: Response, t: Awaited<ReturnType<typeof auth.login>>) => sendTokens(res, ADMIN_REFRESH_COOKIE, path, t);
 
 adminRouter.post(
   '/auth/login',
   rateLimit('admin-login-ip', 20, 900),
   rateLimit('admin-login-email', 8, 900, (r) => String(r.body?.email ?? '').toLowerCase()),
   validateBody(loginSchema),
-  async (req: Request, res: Response) => {
-    const { sessionId, csrf, user } = await auth.login(req.body, 'admin', { ip: req.ip, userAgent: req.header('user-agent') });
-    res.cookie(ADMIN_SESSION_COOKIE, sessionId, { ...cookie, maxAge: env.ADMIN_SESSION_TTL_SECONDS * 1000 });
-    res.json({ data: { user, csrfToken: csrf } });
-  },
+  async (req: Request, res: Response) => send(res, await auth.login(req.body, 'admin', client(req))),
 );
 
-adminRouter.post('/auth/logout', requireAuth, async (req, res) => {
-  await destroySession(req.session!.id, req.session!.userId);
-  res.clearCookie(ADMIN_SESSION_COOKIE, cookie);
+adminRouter.post('/auth/refresh', requireXhr, rateLimit('admin-refresh', 120, 900), async (req: Request, res: Response) => {
+  const token = req.cookies?.[ADMIN_REFRESH_COOKIE] as string | undefined;
+  if (!token) throw unauthorized();
+  send(res, await auth.refresh(token, 'admin', client(req)));
+});
+
+adminRouter.post('/auth/logout', requireXhr, async (req, res) => {
+  const token = req.cookies?.[ADMIN_REFRESH_COOKIE] as string | undefined;
+  if (token) await revokeByToken(token, 'admin');
+  res.clearCookie(ADMIN_REFRESH_COOKIE, cookie);
   res.status(204).end();
 });
 
 adminRouter.get('/auth/me', requireAuth, async (req, res) => {
-  res.json({ data: { user: await auth.me(req.session!.userId), permissions: req.session!.permissions, csrfToken: (req as unknown as { csrf: string }).csrf } });
+  res.json({ data: { user: await auth.me(req.auth!.userId), permissions: req.auth!.permissions } });
 });
 
 adminRouter.get('/overview', requireAuth, requirePermission('users:read'), async (_req, res) => {

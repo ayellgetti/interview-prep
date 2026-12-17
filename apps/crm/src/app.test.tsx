@@ -2,15 +2,15 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
-import { setCsrf } from './lib/api';
+import { setAccessToken } from './lib/api';
 import { mockFetch, renderApp } from './test-utils';
 
 const unauth = { status: 401, body: { error: { code: 'UNAUTHENTICATED', message: 'Authentication required' } } };
 const staff = { id: '1', email: 'a@b.co', name: 'Ada', roles: ['ADMIN'] };
-const meFor = (permissions: string[]) => ({ body: { data: { user: staff, permissions, csrfToken: 't' } } });
+const meFor = (permissions: string[]) => ({ body: { data: { user: staff, permissions, accessToken: 't' } } });
 const users = { body: { data: [{ id: 'u1', email: 'x@y.co', name: 'Xavier', status: 'ACTIVE', emailVerified: true, createdAt: '2026-01-01T00:00:00Z', roles: ['FREE_USER'] }], meta: { page: 1, pageSize: 20, total: 41 } } };
 
-afterEach(() => { vi.unstubAllGlobals(); setCsrf(null); });
+afterEach(() => { vi.unstubAllGlobals(); setAccessToken(null); });
 
 describe('crm', () => {
   it('redirects to login when signed out', async () => {

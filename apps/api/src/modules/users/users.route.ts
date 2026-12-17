@@ -8,9 +8,9 @@ export const usersRouter = Router();
 
 // Only ever the caller's own record: the id comes from the session, never from the request.
 usersRouter.get('/me', requireAuth, async (req, res) => {
-  res.json({ data: await svc.getProfile(req.session!.userId) });
+  res.json({ data: await svc.getProfile(req.auth!.userId) });
 });
 
 usersRouter.patch('/me', requireAuth, validateBody(updateProfileSchema), async (req, res) => {
-  res.json({ data: await svc.updateProfile(req.session!.userId, req.body) });
+  res.json({ data: await svc.updateProfile(req.auth!.userId, req.body) });
 });

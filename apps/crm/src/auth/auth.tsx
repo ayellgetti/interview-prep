@@ -1,10 +1,10 @@
 import type { LoginInput } from '@interviewforge/validation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, useContext, type ReactNode } from 'react';
-import { api, ApiError, setCsrf } from '../lib/api';
+import { api, refreshSession, setAccessToken } from '../lib/api';
 
 export type Staff = { id: string; email: string; name: string; roles: string[] };
-type Me = { user: Staff; permissions?: string[]; csrfToken: string };
+type Me = { user: Staff; permissions: string[]; accessToken: string };
 type Session = { user: Staff; permissions: string[] };
 
 type AuthCtx = {
@@ -21,34 +21,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const me = useQuery({
     queryKey: ['me'],
     queryFn: async (): Promise<Session | null> => {
-      try {
-        const d = await api<Me>('/auth/me');
-        setCsrf(d.csrfToken);
-        return { user: d.user, permissions: d.permissions ?? [] };
-      } catch (e) {
-        if (e instanceof ApiError && e.status === 401) return null;
-        throw e;
-      }
+      const d = await refreshSession<Me>();
+      return d && { user: d.user, permissions: d.permissions };
     },
-    staleTime: 60_000,
+    staleTime: Infinity, // refreshing rotates the refresh token, so only do it on load
     retry: false,
   });
 
   const loginM = useMutation({
-    mutationFn: async (i: LoginInput) => {
-      await api<Me>('/auth/login', { method: 'POST', body: i }).then((d) => setCsrf(d.csrfToken));
-      // Login response has no permissions; /me is the single source for them.
-      await qc.invalidateQueries({ queryKey: ['me'] });
-    },
+    mutationFn: (i: LoginInput) => api<Me>('/auth/login', { method: 'POST', body: i }),
+    onSuccess: (d) => qc.setQueryData(['me'], { user: d.user, permissions: d.permissions }),
   });
   const logoutM = useMutation({
     mutationFn: () => api<void>('/auth/logout', { method: 'POST' }),
-    onSettled: () => { setCsrf(null); qc.clear(); qc.setQueryData(['me'], null); },
+    onSettled: () => { setAccessToken(null); qc.clear(); qc.setQueryData(['me'], null); },
   });
 
   const session = me.data ?? null;
   return (
-    <Ctx.Provider value={{ session, loading: me.isLoading, can: (p) => !!session?.permissions.includes(p), login: (i) => loginM.mutateAsync(i), logout: () => logoutM.mutateAsync() }}>
+    <Ctx.Provider value={{ session, loading: me.isLoading, can: (p) => !!session?.permissions.includes(p), login: async (i) => void (await loginM.mutateAsync(i)), logout: () => logoutM.mutateAsync() }}>
       {children}
     </Ctx.Provider>
   );

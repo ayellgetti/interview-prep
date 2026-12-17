@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { forgotPasswordSchema, loginSchema, registerSchema, resetPasswordSchema, verifyEmailSchema } from '@interviewforge/validation';
-import { requireAuth } from '../../middleware/auth';
+import { requireAuth, requireXhr } from '../../middleware/auth';
 import { rateLimit } from '../../middleware/rate-limit';
 import { validateBody } from '../../middleware/validate';
 import * as c from './auth.controller';
@@ -15,7 +15,8 @@ authRouter.post(
   validateBody(loginSchema),
   c.login,
 );
-authRouter.post('/logout', requireAuth, c.logout);
+authRouter.post('/refresh', requireXhr, rateLimit('refresh', 120, 900), c.refresh);
+authRouter.post('/logout', requireXhr, c.logout);
 authRouter.get('/me', requireAuth, c.me);
 authRouter.get('/sessions', requireAuth, c.sessions);
 authRouter.delete('/sessions', requireAuth, c.revokeOthers);

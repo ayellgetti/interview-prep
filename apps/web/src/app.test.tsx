@@ -2,13 +2,13 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
-import { api, setCsrf } from './lib/api';
+import { api, setAccessToken } from './lib/api';
 import { mockFetch, renderApp } from './test-utils';
 
 const unauth = { status: 401, body: { error: { code: 'UNAUTHENTICATED', message: 'Authentication required' } } };
 const user = { id: '1', email: 'a@b.co', name: 'Ada', emailVerified: true, roles: ['FREE_USER'] };
 
-afterEach(() => { vi.unstubAllGlobals(); setCsrf(null); });
+afterEach(() => { vi.unstubAllGlobals(); setAccessToken(null); });
 
 describe('routing and guards', () => {
   it('redirects /dashboard to login when signed out', async () => {
@@ -18,7 +18,7 @@ describe('routing and guards', () => {
   });
 
   it('shows the dashboard when signed in', async () => {
-    mockFetch(() => ({ body: { data: { user, csrfToken: 't' } } }));
+    mockFetch(() => ({ body: { data: { user, accessToken: 't' } } }));
     renderApp(<App />, '/dashboard');
     expect(await screen.findByRole('heading', { name: /Welcome, Ada/ })).toBeInTheDocument();
   });
@@ -43,7 +43,7 @@ describe('login form', () => {
   });
 
   it('logs in and lands on the dashboard', async () => {
-    mockFetch((url) => url.endsWith('/auth/login') ? { body: { data: { user, csrfToken: 'tok' } } } : unauth);
+    mockFetch((url) => url.endsWith('/auth/login') ? { body: { data: { user, accessToken: 'tok' } } } : unauth);
     renderApp(<App />, '/login');
     await userEvent.type(await screen.findByLabelText('Email'), 'a@b.co');
     await userEvent.type(screen.getByLabelText('Password'), 'whatever-pass');
@@ -66,14 +66,35 @@ describe('register form', () => {
 });
 
 describe('api client', () => {
-  it('sends the CSRF header on mutations only', async () => {
+  const hdr = (c: { init?: RequestInit }, k: string) => (c.init?.headers as Record<string, string>)[k];
+
+  it('sends the access token as a Bearer header once it has one', async () => {
     const calls = mockFetch(() => ({ body: { data: {} } }));
-    setCsrf('abc');
     await api('/x');
+    setAccessToken('abc');
     await api('/x', { method: 'POST', body: { a: 1 } });
-    const hdr = (i: number) => (calls[i]?.init?.headers as Record<string, string>)['X-CSRF-Token'];
-    expect(hdr(0)).toBeUndefined();
-    expect(hdr(1)).toBe('abc');
+    expect(hdr(calls[0]!, 'Authorization')).toBeUndefined();
+    expect(hdr(calls[1]!, 'Authorization')).toBe('Bearer abc');
+    expect(hdr(calls[1]!, 'X-Requested-With')).toBe('interviewforge');
+  });
+
+  it('refreshes once on 401 and retries with the new token', async () => {
+    let first = true;
+    const calls = mockFetch((url) => {
+      if (url.endsWith('/auth/refresh')) return { body: { data: { accessToken: 'new' } } };
+      if (first) { first = false; return unauth; }
+      return { body: { data: { ok: true } } };
+    });
+    setAccessToken('old');
+    expect(await api('/x')).toEqual({ ok: true });
+    expect(calls.map((c) => c.url.split('/').pop())).toEqual(['x', 'refresh', 'x']);
+    expect(hdr(calls[2]!, 'Authorization')).toBe('Bearer new');
+  });
+
+  it('gives up with the original 401 when refresh fails', async () => {
+    const calls = mockFetch(() => unauth);
+    await expect(api('/x')).rejects.toMatchObject({ status: 401 });
+    expect(calls).toHaveLength(2);
   });
 });
 
@@ -84,7 +105,7 @@ describe('profile page', () => {
     { handle: 'h2', current: false, lastSeenAt: Date.now(), createdAt: Date.now(), ip: '2.2.2.2', userAgent: 'Phone' },
   ];
   const route = (extra?: (url: string, init?: RequestInit) => { status?: number; body?: unknown } | undefined) => (url: string, init?: RequestInit) =>
-    extra?.(url, init) ?? (url.endsWith('/auth/me') ? { body: { data: { user, csrfToken: 't' } } } : url.endsWith('/users/me') ? { body: { data: profile } } : url.endsWith('/auth/sessions') ? { body: { data: sessions } } : { status: 204 });
+    extra?.(url, init) ?? (url.endsWith('/auth/refresh') ? { body: { data: { user, accessToken: 't' } } } : url.endsWith('/users/me') ? { body: { data: profile } } : url.endsWith('/auth/sessions') ? { body: { data: sessions } } : { status: 204 });
 
   it('saves changed profile fields, sending empty optional fields as null', async () => {
     const calls = mockFetch(route((url, init) => (url.endsWith('/users/me') && init?.method === 'PATCH' ? { body: { data: { ...profile, targetRole: 'SRE' } } } : undefined)));

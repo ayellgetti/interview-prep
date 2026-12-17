@@ -4,7 +4,7 @@ declare global {
   namespace Express {
     interface Request {
       id: string;
-      session?: { id: string; userId: string; roles: Role[]; permissions: string[] };
+      auth?: { userId: string; family: string; roles: Role[]; permissions: string[] };
     }
   }
 }

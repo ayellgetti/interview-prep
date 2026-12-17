@@ -1,10 +1,10 @@
 import type { LoginInput } from '@interviewforge/validation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, useContext, type ReactNode } from 'react';
-import { api, ApiError, setCsrf } from '../lib/api';
+import { api, refreshSession, setAccessToken } from '../lib/api';
 
 export type User = { id: string; email: string; name: string; emailVerified: boolean; roles: string[] };
-type Me = { user: User; csrfToken: string };
+type Me = { user: User; accessToken: string };
 
 type AuthCtx = {
   user: User | null;
@@ -18,27 +18,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
   const me = useQuery({
     queryKey: ['me'],
-    queryFn: async () => {
-      try {
-        const d = await api<Me>('/auth/me');
-        setCsrf(d.csrfToken);
-        return d.user;
-      } catch (e) {
-        if (e instanceof ApiError && e.status === 401) return null;
-        throw e;
-      }
-    },
-    staleTime: 60_000,
+    // No access token survives a page load, so the refresh cookie is the source of truth for "signed in".
+    queryFn: async () => (await refreshSession<Me>())?.user ?? null,
+    staleTime: Infinity, // refreshing rotates the refresh token, so only do it on load
     retry: false,
   });
 
   const loginM = useMutation({
     mutationFn: (i: LoginInput) => api<Me>('/auth/login', { method: 'POST', body: i }),
-    onSuccess: (d) => { setCsrf(d.csrfToken); qc.setQueryData(['me'], d.user); },
+    onSuccess: (d) => qc.setQueryData(['me'], d.user),
   });
   const logoutM = useMutation({
     mutationFn: () => api<void>('/auth/logout', { method: 'POST' }),
-    onSettled: () => { setCsrf(null); qc.clear(); qc.setQueryData(['me'], null); },
+    onSettled: () => { setAccessToken(null); qc.clear(); qc.setQueryData(['me'], null); },
   });
 
   return (

@@ -1,4 +1,4 @@
 import { createApiClient } from '@interviewforge/shared';
 
 export { ApiError } from '@interviewforge/shared';
-export const { api, setCsrf } = createApiClient('/api/v1');
+export const { api, refreshSession, setAccessToken } = createApiClient('/api/v1');

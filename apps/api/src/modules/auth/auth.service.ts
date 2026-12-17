@@ -6,7 +6,7 @@ import { env } from '../../config/env';
 import { badRequest, unauthorized } from '../../lib/errors';
 import { sendMail } from '../../lib/mailer';
 import { prisma } from '../../lib/prisma';
-import { createSession, destroyAllSessions, type SessionClient } from './session';
+import { issueRefresh, revokeAll, revokeFamily, rotateRefresh, signAccess, type Client, type Kind } from './token';
 
 const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
 // Compared against when the user is unknown so response time doesn't reveal account existence.
@@ -44,20 +44,44 @@ export async function register(input: RegisterInput): Promise<void> {
   await sendMail(user.email, 'Verify your InterviewForge email', `Verify: ${env.APP_URL}/verify-email?token=${token}`);
 }
 
-export async function login(input: LoginInput, kind: 'user' | 'admin' = 'user', client: SessionClient = {}) {
-  const user = await prisma.user.findUnique({
-    where: { email: input.email },
-    include: { profile: true, roles: { include: { role: { include: { permissions: { include: { permission: true } } } } } } },
-  });
-  const ok = await bcrypt.compare(input.password, user?.passwordHash ?? DUMMY_HASH);
-  if (!user || !ok || user.status !== 'ACTIVE') throw unauthorized('Invalid email or password');
+const userInclude = { profile: true, roles: { include: { role: { include: { permissions: { include: { permission: true } } } } } } } as const;
+type FullUser = NonNullable<Awaited<ReturnType<typeof findFull>>>;
+const findFull = (where: { id: string } | { email: string }) => prisma.user.findUnique({ where, include: userInclude });
 
+/** Same error as a bad password so the admin login can't be used to probe which accounts are staff. */
+function authorize(user: FullUser, kind: Kind) {
+  if (user.status !== 'ACTIVE') throw unauthorized('Invalid email or password');
   const roles = user.roles.map((r) => r.role.name as Role);
-  // Same error as a bad password so the admin login can't be used to probe which accounts are staff.
   if (kind === 'admin' && !roles.some((r) => STAFF_ROLES.includes(r))) throw unauthorized('Invalid email or password');
   const permissions = [...new Set(user.roles.flatMap((r) => r.role.permissions.map((p) => p.permission.key)))];
-  const session = await createSession(user.id, roles, permissions, kind, client);
-  return { sessionId: session.id, csrf: session.data.csrf, user: publicUser(user, roles) };
+  return { roles, permissions };
+}
+
+async function accessFor(user: FullUser, kind: Kind, family: string) {
+  const { roles, permissions } = authorize(user, kind);
+  return { accessToken: await signAccess({ userId: user.id, roles, permissions, family }, kind), permissions, user: publicUser(user, roles) };
+}
+
+export async function login(input: LoginInput, kind: Kind = 'user', client: Client = {}) {
+  const user = await findFull({ email: input.email });
+  const ok = await bcrypt.compare(input.password, user?.passwordHash ?? DUMMY_HASH);
+  if (!user || !ok) throw unauthorized('Invalid email or password');
+  authorize(user, kind);
+  const rt = await issueRefresh(user.id, kind, client);
+  return { ...(await accessFor(user, kind, rt.family)), refreshToken: rt.token, refreshSeconds: rt.seconds };
+}
+
+/** Exchanges a refresh token for a new access + refresh pair. Roles and status are re-read, so changes apply here. */
+export async function refresh(token: string, kind: Kind = 'user', client: Client = {}) {
+  const rt = await rotateRefresh(token, kind, client);
+  const user = await findFull({ id: rt.userId });
+  try {
+    if (!user) throw unauthorized();
+    return { ...(await accessFor(user, kind, rt.family)), refreshToken: rt.token, refreshSeconds: rt.seconds };
+  } catch (e) {
+    await revokeFamily(rt.userId, rt.family); // deactivated or no longer staff
+    throw e;
+  }
 }
 
 export async function me(userId: string) {
@@ -81,7 +105,7 @@ export async function resetPassword(token: string, password: string) {
   const userId = await consumeToken(token, 'PASSWORD_RESET');
   const passwordHash = await bcrypt.hash(password, env.BCRYPT_COST);
   await prisma.user.update({ where: { id: userId }, data: { passwordHash } });
-  await destroyAllSessions(userId);
+  await revokeAll(userId);
 }
 
 function publicUser(

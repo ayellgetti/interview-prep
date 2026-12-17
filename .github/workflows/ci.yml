@@ -22,7 +22,7 @@ jobs:
       CORS_ORIGINS: http://localhost:5173,http://localhost:5174
       DATABASE_URL: postgresql://interviewforge:interviewforge@localhost:5432/interviewforge
       REDIS_URL: redis://localhost:6379
-      SESSION_SECRET: ci-only-secret-ci-only-secret-ci-only-secret
+      JWT_SECRET: ci-only-secret-ci-only-secret-ci-only-secret
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

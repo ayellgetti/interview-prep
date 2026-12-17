@@ -10,8 +10,11 @@ const ORIGIN = 'http://localhost:5173';
 const email = `t${Date.now()}@example.com`;
 const password = 'correct-horse-battery';
 
+const X = { 'X-Requested-With': 'interviewforge' };
 const post = (path: string) => request(app).post(path).set('Origin', ORIGIN);
+const refreshPost = (path: string, cookie: string) => post(path).set(X).set('Cookie', cookie);
 const cookieOf = (res: request.Response) => (res.headers['set-cookie'] as unknown as string[] | undefined)?.[0]?.split(';')[0] ?? '';
+const bearer = (t: string) => ({ Authorization: `Bearer ${t}` });
 
 async function tokenFromDb(type: 'EMAIL_VERIFY' | 'PASSWORD_RESET') {
   // Token is only stored hashed, so tests mint a known one directly.
@@ -34,7 +37,7 @@ describe('health', () => {
 
 describe('auth', () => {
   let cookie = '';
-  let csrf = '';
+  let access = '';
 
   before(async () => {
     await redis.flushdb();
@@ -74,54 +77,97 @@ describe('auth', () => {
     assert.deepEqual(wrong.body.error.message, nouser.body.error.message);
   });
 
-  it('logs in, sets HttpOnly cookie, returns csrf', async () => {
+  it('logs in: access token in body, refresh token in a scoped HttpOnly Strict cookie', async () => {
     const r = await post('/api/v1/auth/login').send({ email, password });
     assert.equal(r.status, 200);
-    assert.match(String(r.headers['set-cookie']), /HttpOnly/);
+    const setCookie = String(r.headers['set-cookie']);
+    assert.match(setCookie, /HttpOnly/);
+    assert.match(setCookie, /SameSite=Strict/);
+    assert.match(setCookie, /Path=\/api\/v1\/auth/);
     cookie = cookieOf(r);
-    csrf = r.body.data.csrfToken;
-    assert.ok(cookie.startsWith('if_sid='));
+    access = r.body.data.accessToken;
+    assert.ok(cookie.startsWith('if_rt='));
+    assert.ok(!('csrfToken' in r.body.data));
     assert.equal(r.body.data.user.emailVerified, false);
   });
 
-  it('/me needs a session', async () => {
+  it('/me needs a valid access token; the refresh cookie alone is not enough', async () => {
     assert.equal((await request(app).get('/api/v1/auth/me')).status, 401);
-    const r = await request(app).get('/api/v1/auth/me').set('Cookie', cookie);
+    assert.equal((await request(app).get('/api/v1/auth/me').set('Cookie', cookie)).status, 401);
+    assert.equal((await request(app).get('/api/v1/auth/me').set(bearer(access.slice(0, -2) + 'xx'))).status, 401);
+    const r = await request(app).get('/api/v1/auth/me').set(bearer(access));
     assert.equal(r.status, 200);
     assert.equal(r.body.data.user.email, email);
   });
 
-  it('blocks mutating request without CSRF and foreign origin', async () => {
-    const noCsrf = await post('/api/v1/auth/logout').set('Cookie', cookie);
-    assert.equal(noCsrf.status, 403);
+  it('rejects alg:none, a refresh token used as access, and an admin-audience token', async () => {
+    const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
+    const none = `${b64({ alg: 'none', typ: 'JWT' })}.${b64({ sub: 'x', iss: 'interviewforge', aud: 'user', fam: 'f', roles: [], permissions: [], exp: 9999999999 })}.`;
+    assert.equal((await request(app).get('/api/v1/auth/me').set(bearer(none))).status, 401);
+    assert.equal((await request(app).get('/api/v1/auth/me').set(bearer(cookie.split('=')[1]!))).status, 401);
+    assert.equal((await request(app).get('/api/v1/admin/auth/me').set(bearer(access))).status, 401);
+  });
+
+  it('cookie endpoints need the X-Requested-With header; foreign origin is blocked', async () => {
+    assert.equal((await post('/api/v1/auth/refresh').set('Cookie', cookie)).status, 403);
+    assert.equal((await post('/api/v1/auth/logout').set('Cookie', cookie)).status, 403);
     const badOrigin = await request(app).post('/api/v1/auth/login').set('Origin', 'http://evil.example').send({ email, password });
     assert.equal(badOrigin.status, 403);
   });
 
+  it('refresh rotates the token; replaying the old one revokes the device', async () => {
+    const r1 = await refreshPost('/api/v1/auth/refresh', cookie);
+    assert.equal(r1.status, 200);
+    const next = cookieOf(r1);
+    assert.notEqual(next, cookie);
+    assert.equal((await request(app).get('/api/v1/auth/me').set(bearer(r1.body.data.accessToken))).status, 200);
+    // Within the grace window a stale token is refused but does not revoke.
+    assert.equal((await refreshPost('/api/v1/auth/refresh', cookie)).status, 401);
+    assert.equal((await refreshPost('/api/v1/auth/refresh', next)).status, 200);
+    // Past the grace window reuse means theft: expire the grace marker and replay.
+    const stale = next;
+    const fam = (await redis.keys('rtfam:*'))[0]!;
+    const f = JSON.parse((await redis.get(fam))!);
+    f.prevJti = JSON.parse(Buffer.from(stale.split('=')[1]!.split('.')[1]!, 'base64url').toString()).jti;
+    f.rotatedAt = Date.now() - 60_000;
+    await redis.set(fam, JSON.stringify(f), 'EX', 600);
+    assert.equal((await refreshPost('/api/v1/auth/refresh', stale)).status, 401);
+    assert.equal(await redis.exists(fam), 0);
+  });
+
+  it('refresh without a cookie, with garbage, or with an access token is 401', async () => {
+    assert.equal((await post('/api/v1/auth/refresh').set(X)).status, 401);
+    assert.equal((await refreshPost('/api/v1/auth/refresh', 'if_rt=garbage')).status, 401);
+    assert.equal((await refreshPost('/api/v1/auth/refresh', `if_rt=${access}`)).status, 401);
+  });
+
   it('verifies email with a single-use token', async () => {
+    const login = await post('/api/v1/auth/login').send({ email, password });
+    cookie = cookieOf(login);
+    access = login.body.data.accessToken;
     const token = await tokenFromDb('EMAIL_VERIFY');
     assert.equal((await post('/api/v1/auth/verify-email').send({ token })).status, 200);
     assert.equal((await post('/api/v1/auth/verify-email').send({ token })).status, 400);
-    const me = await request(app).get('/api/v1/auth/me').set('Cookie', cookie);
+    const me = await request(app).get('/api/v1/auth/me').set(bearer(access));
     assert.equal(me.body.data.user.emailVerified, true);
   });
 
-  it('password reset revokes existing sessions', async () => {
+  it('password reset revokes refresh tokens', async () => {
     const token = await tokenFromDb('PASSWORD_RESET');
     const newPassword = 'another-long-password';
     assert.equal((await post('/api/v1/auth/reset-password').send({ token, password: newPassword })).status, 200);
-    assert.equal((await request(app).get('/api/v1/auth/me').set('Cookie', cookie)).status, 401);
+    assert.equal((await refreshPost('/api/v1/auth/refresh', cookie)).status, 401);
     assert.equal((await post('/api/v1/auth/login').send({ email, password })).status, 401);
     const ok = await post('/api/v1/auth/login').send({ email, password: newPassword });
     assert.equal(ok.status, 200);
     cookie = cookieOf(ok);
-    csrf = ok.body.data.csrfToken;
   });
 
-  it('logs out with CSRF token', async () => {
-    const r = await post('/api/v1/auth/logout').set('Cookie', cookie).set('X-CSRF-Token', csrf);
+  it('logout revokes the refresh token and clears the cookie', async () => {
+    const r = await refreshPost('/api/v1/auth/logout', cookie);
     assert.equal(r.status, 204);
-    assert.equal((await request(app).get('/api/v1/auth/me').set('Cookie', cookie)).status, 401);
+    assert.match(String(r.headers['set-cookie']), /if_rt=;/);
+    assert.equal((await refreshPost('/api/v1/auth/refresh', cookie)).status, 401);
   });
 
   it('rate-limits login attempts per email', async () => {
@@ -130,9 +176,12 @@ describe('auth', () => {
     assert.equal(last, 429);
   });
 
-  it('deactivated users cannot log in', async () => {
+  it('deactivated users cannot log in or refresh', async () => {
     await redis.flushdb();
+    const ok = await post('/api/v1/auth/login').send({ email, password: 'another-long-password' });
+    assert.equal(ok.status, 200);
     await prisma.user.update({ where: { email }, data: { status: 'DEACTIVATED' } });
+    assert.equal((await refreshPost('/api/v1/auth/refresh', cookieOf(ok))).status, 401);
     assert.equal((await post('/api/v1/auth/login').send({ email, password: 'another-long-password' })).status, 401);
   });
 });
